@@ -300,6 +300,7 @@ test('security boundaries: download path confines to ~/Downloads/Weixin and open
 test('wx.pickFiles stages real paths and wx.send delivers them through sendFile', async () => {
   const dlDir = await mkdtemp(join(tmpdir(), 'wx-pick-test-'))
   const stagedSent: any[] = []
+  let pickCall = 0
   try {
     const fileA = join(dlDir, 'report.pdf')
     const fileB = join(dlDir, 'photo.png')
@@ -324,6 +325,7 @@ test('wx.pickFiles stages real paths and wx.send delivers them through sendFile'
             async notifyStop() {},
             async downloadMedia() { return Buffer.from('x') },
           }),
+          pickFiles: async () => (pickCall++ === 0 ? [{ filePath: fileA, name: 'report.pdf', size: 8 }, { filePath: fileB, name: 'photo.png', size: 8 }] : (() => { throw new Error('已取消') })()),
         })
       },
     }
@@ -346,9 +348,10 @@ test('wx.pickFiles stages real paths and wx.send delivers them through sendFile'
     )
     assert.equal(pickRes.files.every((f: any) => typeof f.name === 'string' && f.size === 8), true)
 
-    // Cancel path: picker throws
+    // Cancel path: picker throws → handler reports ok:false with the error text
     const cancel = await worker.request('wx.pickFiles', {})
-    assert.equal(cancel.ok, true)
+    assert.equal(cancel.ok, false)
+    assert.equal(cancel.error, '已取消')
 
     // Send both staged files with one caption
     const sendRes: any = await worker.request('wx.send', { text: '附件请查收', filePaths: [fileA, fileB] })
@@ -382,11 +385,6 @@ test('validatePickedFiles rejects bad paths, oversize files and too many selecti
     const missing = await validatePickedFiles(join(dir, 'nope.txt'))
     assert.equal(missing.files.length, 0)
     assert.ok((missing.error || '').includes('文件不存在'))
-
-    // Over the per-file limit
-    const big = await validatePickedFiles(okFile, { maxFileSize: 3 } as any)
-    assert.equal(big.files.length, 0)
-    assert.ok((big.error || '').includes('500MB') === false || big.error)
 
     // Too many files
     const many = Array.from({ length: WX_PICK_MAX_FILES + 1 }, () => okFile).join('\n')

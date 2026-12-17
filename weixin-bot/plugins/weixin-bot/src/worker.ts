@@ -199,31 +199,26 @@ export function defaultPickFiles({
 }: { multiSelections?: boolean; startDir?: string } = {}): Promise<PickedFile[]> {
   const initialDir = String(startDir || '').trim()
   if (process.platform === 'win32') {
-    // Win32 GetOpenFileNameW via PowerShell: native dialog, real paths, no Electron dependency.
+    // System.Windows.Forms.OpenFileDialog via PowerShell: the .NET wrapper fills in struct
+    // sizes, NUL-separated filters and the 64K buffer itself, and returns full paths.
+    // (A raw GetOpenFileNameW P/Invoke needs literal NUL chars in the filter, which a
+    // PS double-quoted string cannot carry — "\0" stays backslash-zero and corrupts it.)
     const script = [
-      'Add-Type -Namespace WxNative -Name FileDialog -MemberDefinition \'',
-      '[DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]',
-      'public static extern bool GetOpenFileNameW(ref OPENFILENAMEW ofn);',
-      '[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]',
-      'public struct OPENFILENAMEW {',
-      'public uint lStructSize; public IntPtr hwndOwner; public IntPtr hInstance;',
-      'public string lpstrFilter; public string lpstrCustomFilter; public uint nMaxCustFilter;',
-      'public uint nFilterIndex; public string lpstrFile; public uint nMaxFile;',
-      'public string lpstrFileTitle; public uint nMaxFileTitle; public string lpstrInitialDir;',
-      'public string lpstrTitle; public uint Flags; public ushort nFileOffset; public ushort nFileExtension;',
-      'public string lpstrDefExt; public IntPtr lCustData; public IntPtr lpfnHook; public IntPtr lpTemplateName;',
-      '}\'',
-      `$ofn = New-Object WxNative.FileDialog+OPENFILENAMEW`,
-      `$buf = New-Object System.Text.StringBuilder 65536`,
-      `$ofn.lStructSize = [System.Runtime.InteropServices.Marshal]::SizeOf($ofn)`,
-      `$ofn.lpstrFile = $buf.ToString()`,
-      `$ofn.nMaxFile = $buf.Capacity`,
-      `$ofn.lpstrFilter = "常用文件\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.mov;*.m4v;*.pdf;*.txt;*.md;*.doc;*.docx;*.xls;*.xlsx;*.ppt;*.pptx;*.zip;*.rar;*.7z\0所有文件\0*.*\0\0"`,
-      `$ofn.Flags = 0x00000800 -bor 0x00001000 -bor 0x00080000 -bor 0x00000004`, // OFN_EXPLORER|OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT|OFN_HIDEREADONLY
-      `${multiSelections ? '' : '$ofn.Flags = $ofn.Flags -band (-bnot 0x00080000)'}`,
-      initialDir ? `$ofn.lpstrInitialDir = '${initialDir.replace(/'/g, "''")}'` : '',
-      `if (-not [WxNative.FileDialog]::GetOpenFileNameW([ref]$ofn)) { [Console]::Out.Write('CANCELLED'); exit 0 }`,
-      `[Console]::Out.Write($buf.ToString())`,
+      // Redirected stdout defaults to the ANSI codepage (GBK on zh-CN Windows), which mangles
+      // Chinese paths when Node decodes it as UTF-8. Force UTF-8 before any output.
+      '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+      '$OutputEncoding = [System.Text.Encoding]::UTF8',
+      'Add-Type -AssemblyName System.Windows.Forms | Out-Null',
+      '$dlg = New-Object System.Windows.Forms.OpenFileDialog',
+      "$dlg.Title = '选择要发送到微信的文件'",
+      "$dlg.Filter = '常用文件|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.mov;*.m4v;*.pdf;*.txt;*.md;*.doc;*.docx;*.xls;*.xlsx;*.ppt;*.pptx;*.zip;*.rar;*.7z|所有文件|*.*'",
+      `$dlg.Multiselect = ${multiSelections ? '$true' : '$false'}`,
+      "$dlg.CheckFileExists = $true",
+      initialDir ? `$dlg.InitialDirectory = '${initialDir.replace(/'/g, "''")}'` : '',
+      '$dlg.DereferenceLinks = $true',
+      "if ($dlg.ShowDialog((New-Object System.Windows.Forms.Form -Property @{TopMost=$true})) -ne [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write('CANCELLED'); exit 0 }",
+      "$out = ($dlg.FileNames -join \"`n\")",
+      "[Console]::Out.Write($out)",
     ].filter(Boolean).join('\r\n')
     return new Promise((resolvePromise) => {
       const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', script], {
@@ -249,18 +244,8 @@ export function defaultPickFiles({
         const out = stdout.replace(/^\uFEFF/, '')
         if (!out.trim()) return finish([], '已取消')
         if (out.trim() === 'CANCELLED') return finish([], '已取消')
-        // Multi-select output is "dir\0file1\0file2\0"; PowerShell marshals NULs as \r\n or \0.
-        const parts = out.split(/\0|\r\n|\n/).map((s) => s.trim()).filter(Boolean)
-        if (!parts.length) return finish([], '已取消')
-        let raw: string
-        if (parts.length === 1) {
-          raw = parts[0]
-        } else {
-          const dir = parts[0]
-          raw = parts.slice(1).map((f) => (f.includes('\\') || f.includes('/') ? f : `${dir}${sep}${f}`)).join('\n')
-        }
         void (async () => {
-          const v = await validatePickedFiles(raw).catch((e) => ({ files: [], error: String(e?.message || e) }))
+          const v = await validatePickedFiles(out).catch((e) => ({ files: [], error: String(e?.message || e) }))
           if ((v as any).error) finish([], (v as any).error)
           else finish(v.files)
         })()
