@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
-import { homedir, tmpdir } from 'node:os'
+import { homedir } from 'node:os'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -467,7 +467,7 @@ export function registerWorkerHandlers(orca: OrcaWorkerApi, options: WeixinWorke
           id: STATUS_BAR_ID,
           text: '微信 Bot (非官方)',
           tone: 'neutral',
-          tooltip: '微信 Bot 在线 · 手机微信双向直连 (Cmd+Option+W)',
+          tooltip: '微信 Bot 在线 (Cmd+Option+W)',
         })
       }
     } catch {}
@@ -1215,39 +1215,6 @@ export function registerWorkerHandlers(orca: OrcaWorkerApi, options: WeixinWorke
       return { ok: true, files }
     } catch (err: any) {
       return { ok: false, error: String(err?.message || err || '文件选择失败') }
-    }
-  })
-
-  orca.panels.handle('wx.stageClipboardImage', async () => {
-    if (process.platform !== 'darwin') return { ok: false, error: '当前快捷贴图仅支持 macOS' }
-    try {
-      const stageDir = join(tmpdir(), 'orca-weixin-bot-stage')
-      await mkdir(stageDir, { recursive: true })
-      const outPng = join(stageDir, `clip-${Date.now()}.png`)
-      const outJpg = join(stageDir, `clip-${Date.now()}.jpg`)
-      const script = `
-        set outFile to POSIX file "${outPng}"
-        try
-          set imgData to the clipboard as «class PNGf»
-          set f to open for access outFile with write permission
-          set eof f to 0
-          write imgData to f
-          close access f
-          return "OK"
-        on error
-          return "NO_IMG"
-        end try
-      `
-      const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 6000 })
-      if (!stdout.includes('OK') || !existsSync(outPng)) return { ok: false, error: '剪贴板中没有图片' }
-      const st = await stat(outPng)
-      if (st.size > 500 * 1024) {
-        await execFileAsync('sips', ['-Z', '1920', '-s', 'format', 'jpeg', '-s', 'formatOptions', '84', outPng, '--out', outJpg], { timeout: 8000 }).catch(() => null)
-        if (existsSync(outJpg)) return { ok: true, filePath: outJpg, name: basename(outJpg) }
-      }
-      return { ok: true, filePath: outPng, name: basename(outPng) }
-    } catch (err: any) {
-      return { ok: false, error: String(err?.message || err || '读取剪贴板失败') }
     }
   })
 
