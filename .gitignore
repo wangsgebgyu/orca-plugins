@@ -1,0 +1,5 @@
+# Orca plugin build/test artifacts
+.orca/
+
+# scratch workbench files created by the plugin's "new file" action
+untitled-*.wxchat

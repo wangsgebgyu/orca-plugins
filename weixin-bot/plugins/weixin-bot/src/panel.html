@@ -95,6 +95,12 @@
     .composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); background: rgba(15,23,42,0.9); color: #fff; font-size: 12px; padding: 6px 12px; border-radius: 999px; pointer-events: none; opacity: 0; transition: opacity 0.2s; z-index: 60; }
     .toast.show { opacity: 1; }
+    .modal-mask { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; align-items: center; justify-content: center; z-index: 100; }
+    .modal-mask.hidden { display: none; }
+    .modal { width: 260px; max-width: calc(100vw - 40px); background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 12px 32px rgba(0,0,0,0.25); }
+    .modal h4 { font-size: 13.5px; }
+    .modal p { font-size: 12px; color: var(--muted-fg); line-height: 1.5; }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
   </style>
 </head>
 <body>
@@ -108,6 +114,7 @@
         <button class="icon-btn" id="autoRouteToggle" type="button" title="自动转交微信消息给 Orca Bot">🤖</button>
         <button class="icon-btn" id="notifyBtn" type="button" title="桌面消息提醒开关">🔔</button>
         <button class="icon-btn" id="workbenchBtn" type="button" title="展开双栏大屏">⤢</button>
+        <button class="icon-btn" id="clearHistoryBtn" type="button" title="清空全部通信记录" style="display:none;">🧹</button>
         <button class="btn mini" id="logoutBtn" type="button" style="display:none;">退出</button>
       </div>
     </header>
@@ -138,6 +145,16 @@
     </div>
   </div>
   <div class="toast" id="toast"></div>
+  <div class="modal-mask hidden" id="clearModal">
+    <div class="modal">
+      <h4>清空全部通信记录？</h4>
+      <p>将删除所有会话的消息与左侧会话列表，此操作不可恢复。</p>
+      <div class="modal-actions">
+        <button class="btn" id="clearCancelBtn" type="button">取消</button>
+        <button class="btn primary" id="clearConfirmBtn" type="button">清空</button>
+      </div>
+    </div>
+  </div>
 
   <script>
     (() => {
@@ -166,6 +183,7 @@
         autoRouteToggle: document.getElementById('autoRouteToggle'),
         notifyBtn: document.getElementById('notifyBtn'),
         workbenchBtn: document.getElementById('workbenchBtn'),
+        clearHistoryBtn: document.getElementById('clearHistoryBtn'),
         logoutBtn: document.getElementById('logoutBtn'),
         routeBar: document.getElementById('routeBar'),
         routeEnabled: document.getElementById('routeEnabled'),
@@ -178,6 +196,9 @@
         msgInput: document.getElementById('msgInput'),
         pickFileBtn: document.getElementById('pickFileBtn'),
         sendBtn: document.getElementById('sendBtn'),
+        clearModal: document.getElementById('clearModal'),
+        clearCancelBtn: document.getElementById('clearCancelBtn'),
+        clearConfirmBtn: document.getElementById('clearConfirmBtn'),
         toast: document.getElementById('toast'),
       };
 
@@ -211,6 +232,7 @@
           ? (state.autoRoute.enabled && state.autoRoute.targetBot ? '自动转交 → ' + state.autoRoute.targetBot : '')
           : '非官方社区插件 · 扫码登录';
         el.logoutBtn.style.display = state.connected ? 'inline-block' : 'none';
+        el.clearHistoryBtn.style.display = state.connected ? 'inline-block' : 'none';
         el.composer.style.display = state.connected ? 'flex' : 'none';
         el.notifyBtn.classList.toggle('active', state.notifyOnMessage);
         el.autoRouteToggle.classList.toggle('active', Boolean(state.autoRoute.enabled && state.autoRoute.targetBot));
@@ -471,6 +493,28 @@
         }
       });
       el.workbenchBtn.addEventListener('click', () => void api.request('wx.openWorkbench', {}));
+      el.clearHistoryBtn.addEventListener('click', () => {
+        el.clearModal.classList.remove('hidden');
+      });
+      el.clearCancelBtn.addEventListener('click', () => {
+        el.clearModal.classList.add('hidden');
+      });
+      el.clearModal.addEventListener('click', (e) => {
+        if (e.target === el.clearModal) el.clearModal.classList.add('hidden');
+      });
+      el.clearConfirmBtn.addEventListener('click', async () => {
+        el.clearModal.classList.add('hidden');
+        const r = await api.request('wx.clearHistory', {});
+        if (r?.ok) {
+          if (Array.isArray(r.peers)) state.peers = r.peers;
+          state.activePeerId = r.activePeerId || null;
+          state.messages = Array.isArray(r.messages) ? r.messages : [];
+          renderFeed();
+          showToast('已清空全部通信记录');
+        } else {
+          showToast(r?.error || '清空失败');
+        }
+      });
       el.logoutBtn.addEventListener('click', async () => {
         await api.request('wx.logout', {});
         state.connected = false;

@@ -1143,6 +1143,31 @@ export function registerWorkerHandlers(orca: OrcaWorkerApi, options: WeixinWorke
     }
   })
 
+  orca.panels.handle('wx.clearHistory', async ({ peerId } = {} as any) => {
+    await loadState()
+    const pid = peerId ? String(peerId) : ''
+    if (pid) {
+      // 可选：仅清空指定会话（删除该会话消息，并从会话列表移除该联系人）
+      messages = messages.filter((m) => m.peerId !== pid)
+      peers.delete(pid)
+      if (activePeerId === pid) activePeerId = getSortedPeers()[0]?.peerId || null
+    } else {
+      // 面板默认：清空全部通信记录
+      messages = []
+      peers.clear()
+      activePeerId = null
+    }
+    await persistState()
+    await refreshStatusBar()
+    orca.panels.post('wx.messages', { peers: getSortedPeers(), activePeerId, added: [] })
+    return {
+      ok: true,
+      activePeerId,
+      peers: getSortedPeers(),
+      messages: activePeerId ? messages.filter((m) => m.peerId === activePeerId).slice(-100) : [],
+    }
+  })
+
   orca.panels.handle('wx.send', async ({ peerId, text, filePaths }) => {
     await loadState()
     const client = await getClient()

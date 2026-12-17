@@ -398,6 +398,82 @@ test('validatePickedFiles rejects bad paths, oversize files and too many selecti
   }
 })
 
+test('wx.clearHistory clears the active peer only, or everything without a peerId, and persists the result', async () => {
+  const dlDir = await mkdtemp(join(tmpdir(), 'wx-clear-test-'))
+  try {
+    const host = mockHost({ results: { 'statusBar.update': { ok: true } } })
+    const mod = {
+      default(orca: OrcaWorkerApi) {
+        registerWorkerHandlers(orca, {
+          enableBackgroundPoll: false,
+          enableLocalProxy: false,
+          writeMcpPointer: false,
+          orcaCli: async () => ({ ok: true, data: { result: { bots: [] } } }),
+          qrFetcher: async () => ({ qrcode: 'q', qrcodeUrl: 'u' }),
+          qrPoller: async () => ({ status: 'confirmed', bot_token: 't', ilink_bot_id: 'b', ilink_user_id: 'user-owner@im.wechat', baseurl: 'https://x' }),
+          clientFactory: () => ({
+            async sendText() { return { messageId: 'm0' } },
+            async sendFile() { return { messageId: 'f0', fileName: 'x.bin', size: 1, kind: 'file' } },
+            async sendTyping() {},
+            async notifyStart() {},
+            async notifyStop() {},
+            async downloadMedia() { return Buffer.from('x') },
+          }),
+        })
+      },
+    }
+    const worker = await mountWorker(mod, { host })
+    await worker.request('wx.startLogin', {})
+    for (let i = 0; i < 30; i++) {
+      const st: any = await worker.request('wx.bootstrap', {})
+      if (st.connected) break
+      await new Promise((r) => setTimeout(r, 100))
+    }
+
+    // Two peers, each with one inbound message
+    await worker.request('wx._ingestForTest', {
+      rawMsgs: [
+        { message_id: 2001, from_user_id: 'user-owner@im.wechat', message_type: 1, create_time_ms: Date.now(), item_list: [{ type: 1, text_item: { text: '会话A的消息' } }] },
+        { message_id: 2002, from_user_id: 'user-peer-2@im.wechat', message_type: 1, create_time_ms: Date.now(), item_list: [{ type: 1, text_item: { text: '会话B的消息' } }] },
+      ],
+    })
+    const before: any = await worker.request('wx.bootstrap', {})
+    assert.equal(before.peers.length, 2)
+    assert.ok(before.activePeerId)
+
+    // Clear only one session via explicit peerId
+    const activePid: string = before.activePeerId
+    const clearOne: any = await worker.request('wx.clearHistory', { peerId: activePid })
+    assert.equal(clearOne.ok, true)
+    assert.equal(clearOne.peers.length, 1)
+    assert.notEqual(clearOne.peers[0].peerId, activePid)
+    assert.equal(clearOne.activePeerId, clearOne.peers[0].peerId)
+    assert.ok(clearOne.messages.every((m: any) => m.peerId === clearOne.peers[0].peerId))
+    // The removed peer's messages are gone from storage too
+    const mid: any = await worker.request('wx.bootstrap', {})
+    assert.equal(mid.peers.length, 1)
+    assert.ok(!mid.messages.some((m: any) => m.text === '会话A的消息' && m.peerId === activePid))
+
+    // Panel default: clear everything (no peerId)
+    const clearAll: any = await worker.request('wx.clearHistory', {})
+    assert.equal(clearAll.ok, true)
+    assert.equal(clearAll.peers.length, 0)
+    assert.equal(clearAll.messages.length, 0)
+    assert.equal(clearAll.activePeerId, null)
+
+    // Restart the worker to confirm the wipe persisted to storage
+    await worker.deactivate()
+    const host2 = mockHost({ results: { 'statusBar.update': { ok: true } } })
+    const worker2 = await mountWorker(mod, { host: host2 })
+    const after: any = await worker2.request('wx.bootstrap', {})
+    assert.equal(after.peers.length, 0)
+    assert.equal(after.messages.length, 0)
+    await worker2.deactivate()
+  } finally {
+    await rm(dlDir, { recursive: true, force: true })
+  }
+})
+
 test('resolveOrcaBin finds resources/bin/orca.exe on Windows instead of colliding with Orca.exe', () => {
   const cwdBin = join('C:\\Users\\me\\AppData\\Local\\Programs\\orca', 'resources', 'bin', 'orca.exe')
   const foundCwd = resolveOrcaBin(
