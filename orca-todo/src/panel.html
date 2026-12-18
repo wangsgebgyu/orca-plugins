@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>待办清单</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #ffffff;
+      --fg: #0f172a;
+      --card: #ffffff;
+      --muted: #f4f5f7;
+      --muted-fg: #64748b;
+      --border: #e2e8f0;
+      --accent: #2563eb;
+      --accent-bg: #eff6ff;
+      --accent-border: #bfdbfe;
+      --danger: #dc2626;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --warn: #d97706;
+      --warn-bg: #fffbeb;
+      --ok: #059669;
+      --ok-bg: #ecfdf5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111317;
+        --fg: #e2e8f0;
+        --card: #181b21;
+        --muted: #1e222b;
+        --muted-fg: #94a3b8;
+        --border: #2a303c;
+        --accent: #60a5fa;
+        --accent-bg: #17253f;
+        --accent-border: #1e3a5f;
+        --danger: #f87171;
+        --danger-bg: #2b1414;
+        --danger-border: #4d1f1f;
+        --warn: #fbbf24;
+        --warn-bg: #2b2110;
+        --ok: #34d399;
+        --ok-bg: #0f291c;
+      }
+    }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      font-size: 13px; line-height: 1.45;
+    }
+    .app { display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--muted); color: var(--muted-fg); white-space: nowrap; }
+    .badge.ok { background: var(--ok-bg); color: var(--ok); }
+    .badge.warn { background: var(--danger-bg); color: var(--danger); }
+    .sub { font-size: 11px; color: var(--muted-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .btn { border: 1px solid var(--border); background: var(--card); color: var(--fg); font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+    .btn:hover { border-color: #94a3b8; }
+    .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.mini { font-size: 11px; padding: 2px 7px; }
+    .btn.ghost-danger { color: var(--danger); }
+    .icon-btn { width: 28px; height: 28px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted-fg); cursor: pointer; font-size: 13px; flex-shrink: 0; }
+    .icon-btn:hover { background: var(--muted); color: var(--fg); }
+    .icon-btn.active { background: var(--accent-bg); color: var(--accent); border-color: var(--accent-border); }
+
+    .viewbar { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--muted); flex-shrink: 0; overflow-x: auto; }
+    .viewbar .tab { border: 1px solid transparent; background: transparent; color: var(--muted-fg); font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+    .viewbar .tab:hover { color: var(--fg); }
+    .viewbar .tab.active { background: var(--card); color: var(--fg); border-color: var(--border); }
+    .viewbar .tab .cnt { font-size: 10px; opacity: 0.75; margin-left: 3px; }
+
+    .feed { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+    .empty { margin: auto; text-align: center; color: var(--muted-fg); font-size: 12.5px; padding: 30px 12px; }
+    .empty .big { font-size: 30px; margin-bottom: 8px; opacity: 0.6; }
+
+    .todo { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--card); display: flex; gap: 9px; align-items: flex-start; }
+    .todo.done { opacity: 0.62; }
+    .todo.due-overdue { border-color: var(--danger-border); background: var(--danger-bg); }
+    .todo.due-soon { border-color: var(--warn); }
+    .todo .check { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--ok); cursor: pointer; flex-shrink: 0; }
+    .todo .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .todo .title { font-size: 12.5px; font-weight: 600; word-break: break-word; cursor: pointer; }
+    .todo.done .title { text-decoration: line-through; font-weight: 500; }
+    .todo .notes { font-size: 11.5px; color: var(--muted-fg); white-space: pre-wrap; word-break: break-word; }
+    .todo .meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .pill { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--muted); color: var(--muted-fg); white-space: nowrap; }
+    .pill.high { color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); }
+    .pill.low { color: var(--muted-fg); }
+    .pill.due { color: var(--fg); }
+    .pill.overdue { color: var(--danger); border-color: var(--danger-border); background: var(--danger-bg); }
+    .pill.soon { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
+    .pill.today { color: var(--accent); border-color: var(--accent-border); background: var(--accent-bg); }
+    .pill.tag { font-weight: 600; }
+    .pill.ai { color: var(--accent); border-color: var(--accent-border); background: var(--accent-bg); }
+    .todo .actions { display: flex; flex-direction: column; gap: 3px; opacity: 0; transition: opacity 0.12s; }
+    .todo:hover .actions { opacity: 1; }
+    .icon-btn.sm { width: 24px; height: 24px; font-size: 12px; }
+
+    .composer { border-top: 1px solid var(--border); padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+    .adv { display: flex; flex-wrap: wrap; gap: 6px; }
+    .adv.hidden { display: none; }
+    .input, .input-sm, .select {
+      border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      border-radius: 8px; padding: 7px 9px; font: inherit; font-size: 12.5px; outline: none;
+    }
+    .input:focus, .input-sm:focus, .select:focus { border-color: var(--accent); }
+    .input-sm { padding: 4px 8px; font-size: 12px; border-radius: 7px; }
+    .select { padding: 4px 6px; font-size: 12px; border-radius: 7px; }
+    .composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .toast { position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); background: rgba(15,23,42,0.9); color: #fff; font-size: 12px; padding: 6px 12px; border-radius: 999px; pointer-events: none; opacity: 0; transition: opacity 0.2s; z-index: 60; }
+    .toast.show { opacity: 1; }
+    dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--fg); padding: 14px; width: min(420px, 92vw); }
+    dialog::backdrop { background: rgba(0,0,0,0.35); }
+    .dlg-title { font-size: 13.5px; font-weight: 700; margin-bottom: 10px; }
+    .dlg-grid { display: flex; flex-direction: column; gap: 8px; }
+    .dlg-grid label { font-size: 11.5px; color: var(--muted-fg); display: flex; flex-direction: column; gap: 3px; }
+    .dlg-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+    textarea.input { resize: vertical; min-height: 54px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="row">
+        <span class="badge" id="statBadge">…</span>
+        <span class="sub" id="statSub">待办清单 · 本地保存</span>
+      </div>
+      <div class="row">
+        <button class="icon-btn" id="notifyBtn" type="button" title="到期桌面提醒开关">🔔</button>
+        <button class="btn mini ghost-danger" id="clearDoneBtn" type="button" title="清除所有已完成">清已完成</button>
+      </div>
+    </header>
+
+    <nav class="viewbar" id="viewbar">
+      <button class="tab active" data-view="today" type="button">今天</button>
+      <button class="tab" data-view="active" type="button">未完成<span class="cnt" id="cntActive"></span></button>
+      <button class="tab" data-view="done" type="button">已完成</button>
+      <button class="tab" data-view="all" type="button">全部</button>
+    </nav>
+
+    <main class="feed" id="feed"></main>
+
+    <footer class="composer">
+      <div class="adv hidden" id="advRow">
+        <select class="select" id="newPriority" title="优先级">
+          <option value="medium">中优先级</option>
+          <option value="high">高优先级</option>
+          <option value="low">低优先级</option>
+        </select>
+        <input class="input-sm" id="newDue" type="datetime-local" title="截止时间" style="width:auto;" />
+        <input class="input-sm" id="newTags" type="text" placeholder="标签，逗号分隔" style="flex:1; min-width:110px;" />
+      </div>
+      <textarea class="input" id="titleInput" rows="2" placeholder="记一件事…（Enter 添加，Shift+Enter 换行）"></textarea>
+      <div class="composer-foot">
+        <div class="row">
+          <button class="btn mini" id="advToggle" type="button" title="优先级 / 截止时间 / 标签">⚙ 详情</button>
+        </div>
+        <button class="btn primary" id="addBtn" type="button">添加</button>
+      </div>
+    </footer>
+  </div>
+
+  <dialog id="editDlg">
+    <div class="dlg-title">编辑待办</div>
+    <div class="dlg-grid">
+      <label>标题<input class="input-sm" id="eTitle" style="padding:6px 8px;font-size:12.5px;" /></label>
+      <label>备注<textarea class="input-sm" id="eNotes" rows="3"></textarea></label>
+      <div class="row" style="gap:8px;">
+        <label style="flex:1;">优先级
+          <select class="select" id="ePriority">
+            <option value="high">高</option>
+            <option value="medium">中</option>
+            <option value="low">低</option>
+          </select>
+        </label>
+        <label style="flex:1.4;">截止时间<input class="input-sm" id="eDue" type="datetime-local" /></label>
+      </div>
+      <label>标签（逗号分隔）<input class="input-sm" id="eTags" /></label>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn" id="eCancel" type="button">取消</button>
+      <button class="btn primary" id="eSave" type="button">保存</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (() => {
+      const api = (window.orca && window.orca.plugin) || window.orca;
+      const state = {
+        todos: [],
+        stats: { pending: 0, done: 0, dueToday: 0, overdue: 0 },
+        view: 'today',
+        notifyEnabled: true,
+        editingId: null,
+      };
+
+      const el = {
+        statBadge: document.getElementById('statBadge'),
+        statSub: document.getElementById('statSub'),
+        notifyBtn: document.getElementById('notifyBtn'),
+        clearDoneBtn: document.getElementById('clearDoneBtn'),
+        viewbar: document.getElementById('viewbar'),
+        cntActive: document.getElementById('cntActive'),
+        feed: document.getElementById('feed'),
+        advRow: document.getElementById('advRow'),
+        advToggle: document.getElementById('advToggle'),
+        newPriority: document.getElementById('newPriority'),
+        newDue: document.getElementById('newDue'),
+        newTags: document.getElementById('newTags'),
+        titleInput: document.getElementById('titleInput'),
+        addBtn: document.getElementById('addBtn'),
+        editDlg: document.getElementById('editDlg'),
+        eTitle: document.getElementById('eTitle'),
+        eNotes: document.getElementById('eNotes'),
+        ePriority: document.getElementById('ePriority'),
+        eDue: document.getElementById('eDue'),
+        eTags: document.getElementById('eTags'),
+        eSave: document.getElementById('eSave'),
+        eCancel: document.getElementById('eCancel'),
+        toast: document.getElementById('toast'),
+      };
+
+      function esc(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+      let toastTimer = null;
+      function showToast(msg) {
+        el.toast.textContent = msg;
+        el.toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2400);
+      }
+      function fmtDue(ts) {
+        const d = new Date(Number(ts));
+        const now = new Date();
+        const p = (n) => String(n).padStart(2, '0');
+        const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+        if (d.getFullYear() === now.getFullYear()) return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`;
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`;
+      }
+      function toLocalInputValue(ts) {
+        const d = new Date(Number(ts));
+        const p = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+      }
+      function fromLocalInputValue(v) {
+        if (!v) return '';
+        const t = new Date(v).getTime();
+        return Number.isNaN(t) ? '' : String(t);
+      }
+      function dueLabel(t) {
+        if (!t.dueAt) return null;
+        const now = Date.now();
+        if (t.status !== 'pending') return { cls: '', text: '截止 ' + fmtDue(t.dueAt) };
+        if (t.dueAt < now) return { cls: 'overdue', text: '逾期 · ' + fmtDue(t.dueAt) };
+        if (t.dueAt - now <= 10 * 60 * 1000) return { cls: 'soon', text: '即将到期 ' + fmtDue(t.dueAt) };
+        const d = new Date(t.dueAt);
+        const n = new Date();
+        if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate())
+          return { cls: 'today', text: '今天 ' + fmtDue(t.dueAt).slice(-5) };
+        return { cls: '', text: '截止 ' + fmtDue(t.dueAt) };
+      }
+
+      // ---------- 渲染 ----------
+      function render() {
+        // 顶栏统计
+        const s = state.stats;
+        if (s.pending === 0) {
+          el.statBadge.textContent = '全部完成 🎉';
+          el.statBadge.className = 'badge ok';
+          el.statSub.textContent = '待办清单 · 本地保存';
+        } else if (s.overdue > 0) {
+          el.statBadge.textContent = `待办 ${s.pending} · 逾期 ${s.overdue}`;
+          el.statBadge.className = 'badge warn';
+          el.statSub.textContent = `今天相关 ${s.dueToday} 项`;
+        } else {
+          el.statBadge.textContent = `待办 ${s.pending}`;
+          el.statBadge.className = 'badge';
+          el.statSub.textContent = s.dueToday > 0 ? `今天相关 ${s.dueToday} 项` : '待办清单 · 本地保存';
+        }
+        el.notifyBtn.classList.toggle('active', state.notifyEnabled);
+        el.notifyBtn.title = state.notifyEnabled ? '到期桌面提醒：开' : '到期桌面提醒：关';
+        el.cntActive.textContent = s.pending ? ` ${s.pending}` : '';
+
+        // 列表
+        let list = state.todos;
+        if (state.view === 'active') list = list.filter((t) => t.status === 'pending');
+        else if (state.view === 'done') list = list.filter((t) => t.status === 'done');
+        else if (state.view === 'today')
+          list = list.filter((t) => {
+            if (t.status !== 'pending' || !t.dueAt) return false;
+            const now = Date.now();
+            if (t.dueAt < now) return true;
+            const d = new Date(t.dueAt), n = new Date();
+            return t.dueAt - now <= 10 * 60 * 1000 ||
+              (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate());
+          });
+
+        if (!list.length) {
+          const tips = {
+            today: '今天没有到期或逾期的待办',
+            active: '没有未完成的待办',
+            done: '还没有已完成的记录',
+            all: '清单是空的，在下面记第一件事吧',
+          };
+          el.feed.innerHTML = `<div class="empty"><div class="big">✅</div>${tips[state.view] || ''}</div>`;
+          return;
+        }
+        el.feed.innerHTML = list.map((t) => {
+          const due = dueLabel(t);
+          const pr = t.priority === 'high' ? '<span class="pill high">高</span>' : t.priority === 'low' ? '<span class="pill low">低</span>' : '';
+          const ai = t.source === 'ai' ? '<span class="pill ai">AI</span>' : '';
+          const tags = (t.tags || []).map((x) => `<span class="pill tag">#${esc(x)}</span>`).join('');
+          const duePill = due ? `<span class="pill ${due.cls}">⏰ ${esc(due.text)}</span>` : '';
+          const dueCls = t.status === 'pending' && due ? (due.cls === 'overdue' ? ' due-overdue' : due.cls === 'soon' ? ' due-soon' : '') : '';
+          return `<div class="todo${t.status === 'done' ? ' done' : ''}${dueCls}" data-id="${esc(t.id)}">
+            <input type="checkbox" class="check" ${t.status === 'done' ? 'checked' : ''} title="勾选完成 / 恢复" />
+            <div class="body">
+              <div class="title" title="点击编辑">${esc(t.title)}</div>
+              ${t.notes ? `<div class="notes">${esc(t.notes)}</div>` : ''}
+              <div class="meta">${pr}${duePill}${tags}${ai}</div>
+            </div>
+            <div class="actions">
+              <button class="icon-btn sm act-edit" type="button" title="编辑">✏️</button>
+              <button class="icon-btn sm act-del" type="button" title="删除">🗑️</button>
+            </div>
+          </div>`;
+        }).join('');
+      }
+
+      function findTodo(id) {
+        return state.todos.find((t) => t.id === id);
+      }
+
+      // ---------- 交互 ----------
+      async function req(method, args) {
+        const r = await api.request(method, args || {});
+        if (r && r.ok === false) throw new Error(r.error || '操作失败');
+        return r;
+      }
+
+      async function refresh() {
+        const res = await req('todo.bootstrap', {});
+        state.todos = res.todos || [];
+        state.stats = res.stats || state.stats;
+        state.notifyEnabled = res.notifyEnabled !== false;
+        render();
+      }
+
+      async function addTodo() {
+        const title = el.titleInput.value.trim();
+        if (!title) return;
+        const args = {
+          title,
+          priority: el.newPriority.value,
+          tags: el.newTags.value,
+        };
+        const dueMs = fromLocalInputValue(el.newDue.value);
+        if (dueMs) args.dueAt = dueMs;
+        try {
+          await req('todo.add', args);
+          el.titleInput.value = '';
+          el.newDue.value = '';
+          el.newTags.value = '';
+          el.newPriority.value = 'medium';
+          // 添加后切到「未完成」视图让用户看到新条目
+          if (state.view === 'done') setView('active');
+          render();
+        } catch (e) {
+          showToast(String(e.message || e));
+        }
+      }
+
+      function setView(v) {
+        state.view = v;
+        el.viewbar.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+        render();
+      }
+
+      function openEdit(t) {
+        state.editingId = t.id;
+        el.eTitle.value = t.title;
+        el.eNotes.value = t.notes || '';
+        el.ePriority.value = t.priority || 'medium';
+        el.eDue.value = t.dueAt ? toLocalInputValue(t.dueAt) : '';
+        el.eTags.value = (t.tags || []).join(', ');
+        el.editDlg.showModal();
+      }
+
+      async function saveEdit() {
+        const id = state.editingId;
+        if (!id) return;
+        const args = {
+          id,
+          title: el.eTitle.value.trim(),
+          notes: el.eNotes.value,
+          priority: el.ePriority.value,
+          tags: el.eTags.value,
+          dueAt: fromLocalInputValue(el.eDue.value) || '',
+        };
+        try {
+          await req('todo.update', args);
+          el.editDlg.close();
+          showToast('已保存');
+        } catch (e) {
+          showToast(String(e.message || e));
+        }
+      }
+
+      // 事件委托
+      el.feed.addEventListener('click', async (ev) => {
+        const row = ev.target.closest('.todo');
+        if (!row) return;
+        const id = row.dataset.id;
+        if (ev.target.closest('.act-edit')) {
+          const t = findTodo(id);
+          if (t) openEdit(t);
+          return;
+        }
+        if (ev.target.closest('.act-del')) {
+          try { await req('todo.delete', { id }); } catch (e) { showToast(String(e.message || e)); }
+          return;
+        }
+        if (ev.target.closest('.title')) {
+          const t = findTodo(id);
+          if (t) openEdit(t);
+        }
+      });
+      el.feed.addEventListener('change', async (ev) => {
+        if (!ev.target.classList.contains('check')) return;
+        const row = ev.target.closest('.todo');
+        if (!row) return;
+        try { await req('todo.toggle', { id: row.dataset.id }); } catch (e) { showToast(String(e.message || e)); }
+      });
+
+      el.addBtn.addEventListener('click', () => void addTodo());
+      el.titleInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault();
+          void addTodo();
+        }
+      });
+      el.advToggle.addEventListener('click', () => el.advRow.classList.toggle('hidden'));
+      el.viewbar.addEventListener('click', (ev) => {
+        const tab = ev.target.closest('.tab');
+        if (tab) setView(tab.dataset.view);
+      });
+      el.notifyBtn.addEventListener('click', async () => {
+        try {
+          const r = await req('todo.setNotify', { enabled: !state.notifyEnabled });
+          state.notifyEnabled = r.notifyEnabled;
+          render();
+          showToast(state.notifyEnabled ? '到期提醒已开启' : '到期提醒已关闭');
+        } catch (e) { showToast(String(e.message || e)); }
+      });
+      el.clearDoneBtn.addEventListener('click', async () => {
+        try {
+          const r = await req('todo.clearDone', {});
+          showToast(r.removed ? `已清除 ${r.removed} 条已完成` : '没有已完成的待办');
+        } catch (e) { showToast(String(e.message || e)); }
+      });
+      el.eSave.addEventListener('click', () => void saveEdit());
+      el.eCancel.addEventListener('click', () => el.editDlg.close());
+
+      // worker 广播
+      api.on('todo.changed', (ev) => {
+        state.todos = ev.todos || [];
+        state.stats = ev.stats || state.stats;
+        render();
+      });
+
+      // 启动
+      refresh().catch((e) => showToast(String(e.message || e)));
+    })();
+  </script>
+</body>
+</html>

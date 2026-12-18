@@ -1,0 +1,67 @@
+{
+  "manifestVersion": 2,
+  "id": "orca-todo",
+  "name": "待办清单 Todo",
+  "version": "0.1.0",
+  "description": "本地待办事项面板：快速记录与勾选、到期桌面提醒、状态栏未完成角标，并内置 todo MCP 工具让 Orca 里的 AI 助手直接帮你记待办。",
+  "author": {
+    "name": "wangshengyu"
+  },
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "orca-todo-panel",
+        "title": "待办清单",
+        "icon": "check",
+        "entry": "src/panel.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "commands": [
+      {
+        "id": "orca-todo.openPanel",
+        "title": "打开待办清单面板",
+        "when": "global"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "orca-todo.openPanel",
+        "key": "Mod+Alt+T",
+        "when": "global"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "orca-todo-status",
+        "text": "待办",
+        "icon": "check",
+        "tone": "neutral",
+        "tooltip": "打开待办清单 (Ctrl/Cmd+Alt+T)",
+        "command": "orca-todo.openPanel"
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "orca-todo",
+        "command": "node",
+        "args": [
+          "-e",
+          "Promise.all([import('node:fs'),import('node:os'),import('node:path'),import('node:url')]).then(async([fs,os,path,url])=>{const h=os.homedir(),c=[];try{const j=JSON.parse(fs.readFileSync(path.join(h,'.config','orca-todo','mcp-entry.json'),'utf8'));if(j&&j.path)c.push(j.path)}catch{}const dirs=[path.join(h,'Library','Application Support','orca','plugins'),path.join(h,'.config','orca','plugins'),path.join(h,'.orca','plugins'),process.env.APPDATA?path.join(process.env.APPDATA,'orca','plugins'):''].filter(Boolean);for(const d of dirs){try{for(const n of fs.readdirSync(d)){if(n.endsWith('.orca-todo'))c.push(path.join(d,n,'src','mcp-server.mjs'))}}catch{}}const f=c.find(p=>p&&fs.existsSync(p));if(!f){console.error('orca-todo MCP server not found');process.exit(1)}const m=await import(url.pathToFileURL(f).href);m.startStdioServer()})"
+        ]
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "notifications:show" }
+  ]
+}
